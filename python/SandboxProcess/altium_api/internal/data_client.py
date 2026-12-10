@@ -1,6 +1,8 @@
 from altium import ExecutionContext
+from .._common.data_client import ensure_generation_completed
 from .data_models import ProjectData, Parameter
 from gql import gql, transport
+from graphql import GraphQLError, GraphQLObjectType, GraphQLSchema, build_client_schema, get_introspection_query, get_named_type
 from typing import List, Optional
 
 
@@ -20,6 +22,7 @@ fragment RectangleFields on DesignDataRectangle_Preview {
 fragment PinCoreFields on DesignDataPin_Preview {
   documentId
   name
+  fullName
   number
   uniqueId
   variantId
@@ -50,8 +53,7 @@ fragment PartParameterFields on DesignDataPartParameter_Preview {
 }
 """
 
-_SHARED_DESIGN_DATA_FIELDS = """
-        designData {
+_FLAT_PREVIEW_FIELDS = """
           nets {
             name
             calculatedNetName
@@ -166,14 +168,15 @@ _SHARED_DESIGN_DATA_FIELDS = """
               kind
             }
           }
-        }
 """
 
 _SHARED_LATEST_GENERATION_FIELDS = """
         status
         message
         revisionId
-""" + _SHARED_DESIGN_DATA_FIELDS + """
+  designData_Preview {
+""" + _FLAT_PREVIEW_FIELDS + """
+  }
         designId
         message
         revisionId
@@ -225,11 +228,11 @@ def build_status_query() -> str:
     """
 
     return _SHARED_FRAGMENTS + """
-query ($designGrid: ID!, $revisionId: String) {
+query ($designId: ID!, $revisionId: String) {
   design {
-    preview {
-      latestGeneration(
-        designGrid: $designGrid
+    latestGeneration {
+      byDesignId(
+        designId: $designId
         revisionId: $revisionId
       ) {
 """ + _SHARED_LATEST_GENERATION_FIELDS + """
@@ -267,8 +270,8 @@ def _build_upload_status_query() -> str:
     return _SHARED_FRAGMENTS + """
 query ($uploadId: String!) {
   design {
-    preview {
-      latestGenerationByUploadId(
+    latestGeneration {
+      byUploadId(
         uploadId: $uploadId
       ) {
 """ + _SHARED_LATEST_GENERATION_FIELDS + """
@@ -279,7 +282,147 @@ query ($uploadId: String!) {
     """
 
 
-def get_design_data(context: ExecutionContext, input_parameters: dict) -> ProjectData:
+_SCHEMATIC_PIN_FIELDS = """documentId name fullName number uniqueId variantId variantName functions
+    electricalType description propagationDelay parameters { name value }"""
+
+
+def _preview_lookup_query(upload: bool, variables: str, fields: str) -> str:
+  suffix = 'UploadId' if upload else 'DesignId'
+  arguments = 'uploadId: $uploadId' if upload else 'designId: $designId, revisionId: $revisionId'
+  return f'''query ({variables}) {{ design {{ designData {{
+    isGenerating: isGeneratingBy{suffix}({arguments})
+    by{suffix}({arguments}) {{ {fields} }}
+  }} }} }}'''
+
+
+def _flat_preview_query(upload: bool) -> str:
+  variables = '$uploadId: String!' if upload else '$designId: ID!, $revisionId: String'
+  fields = _FLAT_PREVIEW_FIELDS + 'configuration { customChecks { name customCheckId errorReportLevel } }'
+  return _SHARED_FRAGMENTS + _preview_lookup_query(upload, variables, fields)
+
+
+def _schematic_query(upload: bool, filtered: bool, *, preview_lookup: bool = False) -> str:
+    variables = "$uploadId: String!" if upload else "$designId: ID!, $revisionId: String"
+    generation = "byUploadId(uploadId: $uploadId)" if upload else "byDesignId(designId: $designId, revisionId: $revisionId)"
+    where = ""
+    if filtered:
+        variables += ", $variantName: String, $variantGuid: String"
+        selectors = '{variantName: $variantName, variantGuid: $variantGuid}'
+        where = f'(where: {selectors})' if preview_lookup else f'(where: {{variant: {selectors}}})'
+    fields = f"""
+        variants {{ name variantGuid }} configuration {{ customChecks {{ name customCheckId errorReportLevel }} }}
+        schematicModel{where} {{
+          components {{ designator designComponentId documentId libraryComponentId comment description
+            componentType variantId variantName parameters {{ name value }} pins {{ {_SCHEMATIC_PIN_FIELDS} }} }}
+          nets {{ uniqueId name calculatedNetName color netClasses parameters {{ name value }}
+            diffPair {{ positiveNet negativeNet }} rules {{ name attributes {{ name value }} }}
+            netItems {{ documentId kind portName uniqueId variantId variantName }}
+            lines {{ documentId uniqueId }} pins {{ {_SCHEMATIC_PIN_FIELDS} }} }}
+        }}
+    """
+    if preview_lookup:
+      return _preview_lookup_query(upload, variables, fields)
+    return f"""query ({variables}) {{ design {{ latestGeneration {{ {generation} {{
+      status message revisionId designId designData_Preview {{ {fields} }}
+    }} }} }} }}"""
+
+
+def _schema_contract(client) -> str:
+    schema = getattr(client, "schema", None)
+    if not isinstance(schema, GraphQLSchema):
+      return 'placement_direct'
+    queries = schema.get_type('DesignQueries')
+    if queries and 'designData' in queries.fields:
+      lookup = get_named_type(queries.fields['designData'].type)
+      if 'byDesignId' in lookup.fields:
+        payload = get_named_type(lookup.fields['byDesignId'].type)
+        schematic = payload.fields.get('schematicModel')
+        if schematic and {'variantName', 'variantId'} <= schematic.args.keys():
+          return 'placement_direct'
+        if payload.name == 'DesignData_Preview':
+          if 'schematicModel' in payload.fields:
+            return 'preview_lookup'
+          if {'components', 'nets'} <= payload.fields.keys():
+            return 'preview_flat'
+      pin = schema.get_type('DesignSchematicPin')
+      if pin and 'pinId' in pin.fields:
+        return 'placement'
+      return 'canonical' if pin and 'designPinId' in pin.fields else 'canonical_previous'
+    design = schema.get_type('DesignData_Preview')
+    return 'schematic' if design and 'schematicModel' in design.fields else 'legacy'
+
+
+def _legacy_component_id_selection(client) -> str:
+    schema = getattr(client, 'schema', None)
+    if isinstance(schema, GraphQLSchema):
+        component = schema.get_type('DesignComponent')
+        if not isinstance(component, GraphQLObjectType) or 'libraryComponentRevisionId' not in component.fields:
+            return 'libraryComponentId'
+    return 'libraryComponentId: libraryComponentRevisionId'
+
+
+def _canonical_query(upload: bool, filtered: bool, contract: str, *, component_id_selection: str) -> str:
+    variables = '$uploadId: String!' if upload else '$designId: ID!, $revisionId: String'
+    previous = contract == 'canonical_previous'
+    suffix = 'UploadId' if upload else 'DesignId'
+    arguments = 'uploadId: $uploadId' if upload else 'designId: $designId, revisionId: $revisionId'
+    where = ''
+    if filtered:
+        variables += ', $variantName: String, $variantGuid: String'
+        variant_field = 'variantGuid' if previous else 'variantId'
+        if contract == 'placement_direct':
+          where = '(variantName: $variantName, variantId: $variantGuid)'
+        else:
+          where = f'(where: {{variant: {{variantName: $variantName, {variant_field}: $variantGuid}}}})'
+    net_id, pin_id, item_id, line_id = (
+      ('uniqueId',) * 4 if previous else ('uniqueId: netId', 'uniqueId: designPinId', 'uniqueId: netItemId', 'uniqueId: lineId')
+    )
+    component_fields = 'componentType variant { variantId variantName }'
+    net_details = f'color netItems {{ document {{ documentId }} kind portName {item_id} }} lines {{ document {{ documentId }} {line_id} }}'
+    if contract in ('placement', 'placement_direct'):
+        pin_id = 'uniqueId: pinId'
+        component_fields = 'componentType: type'
+        net_details = ''
+    return f'''query ({variables}) {{ design {{ designData {{
+      isGenerating: isGeneratingBy{suffix}({arguments})
+      by{suffix}({arguments}) {{
+        variants {{ name: variantName variantGuid: variantId }}
+        configuration {{ customChecks {{ name customCheckId errorReportLevel }} }}
+        schematicModel{where} {{
+          components {{ designator designComponentId document {{ documentId }} {component_id_selection}
+            comment description {component_fields}
+            parameters {{ name value }} pins {{ ...LegacyPin }} }}
+          nets {{ {net_id} name calculatedNetName: name {net_details} netClasses parameters {{ name value }}
+            diffPair {{ positiveNet {{ name }} negativeNet {{ name }} }} rules {{ name attributes {{ name value }} }}
+            pins {{ ...LegacyPin }} }}
+        }}
+      }}
+    }} }} }}
+    fragment LegacyPin on DesignSchematicPin {{ document {{ documentId }} net {{ {net_id} }} name fullName
+      number {pin_id} functions electricalType description propagationDelay parameters {{ name value }} }}'''
+
+
+def _is_field_selection_error(error: transport.exceptions.TransportQueryError) -> bool:
+  if error.data is not None:
+    return False
+  for detail in error.errors or ():
+    if isinstance(detail, GraphQLError):
+      detail = detail.formatted
+    if not isinstance(detail, dict):
+      continue
+    specified_by = (detail.get('extensions') or {}).get('specifiedBy')
+    if isinstance(specified_by, str) and specified_by.endswith(
+      '#sec-Field-Selections-on-Objects-Interfaces-and-Unions-Types'
+    ):
+      return True
+    if not detail.get('path') and detail.get('message', '').startswith('Cannot query field '):
+      return True
+  return False
+
+
+def get_design_data(
+  context: ExecutionContext, input_parameters: dict, *, variant_name: Optional[str] = None, variant_id: Optional[str] = None
+) -> ProjectData:
     """Fetches and returns the latest design data for a design.
 
     Executes a GraphQL query to retrieve the latest generation of design data,
@@ -302,27 +445,66 @@ def get_design_data(context: ExecutionContext, input_parameters: dict) -> Projec
 
     variables = {}
     primary_id = _try_get_upload_grid(input_parameters)
-    latest_generation_field = 'unset_latest_generation_field'
+    upload = bool(primary_id)
     if primary_id:
         print(f"Upload grid provided: {primary_id}.")
-        query = _build_upload_status_query()
-        latest_generation_field = 'latestGenerationByUploadId'
+        latest_generation_field = 'byUploadId'
         variables["uploadId"] = primary_id
     else:
         primary_id = get_project_grid(input_parameters, context.workspace_id)
         print(f"Project ID: {primary_id}")
-        query = build_status_query()
-        latest_generation_field = 'latestGeneration'
-        variables["designGrid"] = primary_id
+        latest_generation_field = 'byDesignId'
+        variables["designId"] = primary_id
         
         revision_id = input_parameters.get("ProjectRevisionId")
         if revision_id:
             variables["revisionId"] = revision_id
 
-    gql_query = gql(query)
+    filtered = variant_name is not None or variant_id is not None
+    contract = _schema_contract(context.gql_client)
+    if variant_name is not None:
+      variables["variantName"] = variant_name
+    if variant_id is not None:
+      variables["variantGuid"] = variant_id
+
+    def request_for(schema_contract):
+      if filtered and schema_contract in ('preview_flat', 'legacy'):
+        raise ValueError('This gateway does not support variant filters. Omit variant_name and variant_id to load the full project.') from None
+      if schema_contract in ('placement_direct', 'placement', 'canonical', 'canonical_previous'):
+        query = _canonical_query(
+            upload, filtered, schema_contract,
+            component_id_selection=_legacy_component_id_selection(context.gql_client),
+        )
+      elif schema_contract == 'preview_flat':
+        query = _flat_preview_query(upload)
+      elif schema_contract == 'preview_lookup':
+        query = _schematic_query(upload, filtered, preview_lookup=True)
+      elif schema_contract == 'schematic':
+        query = _schematic_query(upload, filtered)
+      else:
+        query = _build_upload_status_query() if upload else build_status_query()
+      request = gql(query)
+      request.variable_values = variables
+      return request
+
+    gql_query = request_for(contract)
 
     try:
-        response = context.gql_client.execute(gql_query, variable_values=variables)
+      try:
+        response = context.gql_client.execute(gql_query)
+      except (GraphQLError, transport.exceptions.TransportQueryError) as error:
+        if isinstance(error, transport.exceptions.TransportQueryError):
+          if not _is_field_selection_error(error):
+            raise
+          introspection = context.gql_client.execute(gql(get_introspection_query()))
+          context.gql_client.schema = build_client_schema(introspection)
+        discovered = _schema_contract(context.gql_client)
+        retry_query = request_for(discovered)
+        if gql_query.document == retry_query.document:
+          raise
+        contract = discovered
+        gql_query = retry_query
+        response = context.gql_client.execute(gql_query)
     except transport.exceptions.TransportQueryError as e:
         # By default printing the exception only includes the first error message, which is often not useful 
         # (ex. "Cannot return null for non-nullable field" - caused by failure to resolve some fields, described in further errors).
@@ -336,21 +518,26 @@ def get_design_data(context: ExecutionContext, input_parameters: dict) -> Projec
         print(f"GraphQL variables: {variables}")
         raise
 
-    print("Polling data...")
-    latest_generation = response.get('design', {}).get('preview', {}).get(latest_generation_field, {})
-
-    status = latest_generation.get('status')
-    print(f"Current status: {status}")
-    if status == "FAILED":
-        error_msg = latest_generation.get('message', 'Unknown error')
-        print(f"Failed with error: '{error_msg}'")
-        raise RuntimeError(f"Design data generation failed: {error_msg}")
-
-    if status != "COMPLETED":
-        print(f"Design data generation is not completed yet for design: '{primary_id}'. Please try again later.")
+    if contract in ('placement_direct', 'placement', 'canonical', 'canonical_previous', 'preview_lookup', 'preview_flat'):
+      print("Polling data...")
+      lookup = response['design']['designData']
+      data = lookup[latest_generation_field]
+      if data is not None:
+        if contract in ('placement', 'placement_direct') and filtered:
+          matches = [variant for variant in data.get('variants') or ()
+                     if (variant_id is not None and variant['variantGuid'] == variant_id)
+                     or (variant_name is not None and variant['name'] == variant_name)]
+          if len(matches) == 1:
+            for component in (data.get('schematicModel') or {}).get('components') or ():
+              component['variant'] = {'variantId': matches[0]['variantGuid'], 'variantName': matches[0]['name']}
+        return ProjectData.from_dict(data)
+      if lookup['isGenerating']:
         raise RuntimeError(f"Design data generation status is not completed yet for design: '{primary_id}'. Please try again later.")
+      raise RuntimeError('The gateway returned no design data.')
+    latest_generation = response.get('design', {}).get('latestGeneration', {}).get(latest_generation_field, {})
+    ensure_generation_completed(latest_generation.get('status'), latest_generation.get('message'), primary_id)
 
-    design_data_dict = latest_generation.get('designData', {})
+    design_data_dict = latest_generation.get('designData_Preview', {})
 
     # Map to ProjectData class
     print("Mapping response to data classes...")
