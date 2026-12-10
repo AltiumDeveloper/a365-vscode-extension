@@ -245,13 +245,21 @@ def get_param_value(c: Component, aliases: List[str]) -> Optional[str]:
         The stripped string value of the first matching parameter, or None if not found.
     """
     lower_aliases = [a.lower() for a in aliases]
+
     for p in c.parameters:
+        if p.name is None:
+            continue
         if p.name.strip().lower() in lower_aliases:
-            return p.value.strip()
+            return p.value.strip() if p.value is not None else None
+
     for part in c.parts:
+        if part is None:
+            continue
         for p in part.parameters:
+            if p.name is None:
+                continue
             if p.name.strip().lower() in lower_aliases:
-                return p.value.strip()
+                return p.value.strip() if p.value is not None else None
     return None
 
 
@@ -369,20 +377,15 @@ def is_ground_net(net: Net) -> bool:
 
 
 def collect_component_pin_ids(c: Component) -> Set[str]:
-    """Collects all design pin IDs belonging to a component across all its parts.
+    """Collects all design pin IDs belonging to a component.
 
     Args:
-        c: A component object with a `parts` attribute, where each part has a
-           `pins` attribute containing pin objects with a `design_pin_id` field.
+        c: A component with a flat collection of pins.
 
     Returns:
         A set of pin design_pin_id strings for all pins of the component.
     """
-    pin_ids = set()
-    for part in c.parts:
-        for pin in part.pins:
-            pin_ids.add(pin.design_pin_id)
-    return pin_ids
+    return {pin.design_pin_id for pin in c.pins}
 
 
 def is_connected_to_net(component: Component, net: Net) -> bool:

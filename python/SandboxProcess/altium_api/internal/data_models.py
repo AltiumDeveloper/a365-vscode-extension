@@ -71,7 +71,7 @@ class Location:
     y: int
 
     @staticmethod
-    def from_dict(data: Dict[str, Any]) -> 'Location':
+    def from_dict(data: Optional[Dict[str, Any]]) -> 'Location':
         """Deserialises a `Location` from a raw JSON dictionary.
 
         Args:
@@ -80,6 +80,7 @@ class Location:
         Returns:
             A populated `Location` instance.
         """
+        data = data or {}
         return Location(
             x=data.get('x', 0),
             y=data.get('y', 0)
@@ -103,7 +104,7 @@ class BoundingRectangle:
     top: int
 
     @staticmethod
-    def from_dict(data: Dict[str, Any]) -> 'BoundingRectangle':
+    def from_dict(data: Optional[Dict[str, Any]]) -> 'BoundingRectangle':
         """Deserialises a `BoundingRectangle` from a raw JSON dictionary.
 
         Args:
@@ -112,6 +113,7 @@ class BoundingRectangle:
         Returns:
             A populated `BoundingRectangle` instance.
         """
+        data = data or {}
         return BoundingRectangle(
             left=data.get('left', 0),
             bottom=data.get('bottom', 0),
@@ -129,9 +131,12 @@ class NetDiffPair:
 
     @staticmethod
     def from_dict(data: Dict[str, Any]) -> 'NetDiffPair':
+        def endpoint(value):
+            return value.get('name') or '' if isinstance(value, dict) else value or ''
+
         return NetDiffPair(
-            positive_net=data.get('positiveNet', ''),
-            negative_net=data.get('negativeNet', ''),
+            positive_net=endpoint(data.get('positiveNet')),
+            negative_net=endpoint(data.get('negativeNet')),
         )
 
 
@@ -182,6 +187,7 @@ class Pin:
 
     design_pin_id: str
     name: str
+    full_name: str
     number: str
     location: Location
     bounding_rectangle: BoundingRectangle
@@ -232,10 +238,11 @@ class Pin:
         return Pin(
             design_pin_id=data.get('designPinId') or data.get('uniqueId', ''),
             name=data.get('name', ''),
+            full_name=data.get('fullName', ''),
             number=data.get('number', ''),
             location=Location.from_dict(data.get('location', {})),
             bounding_rectangle=BoundingRectangle.from_dict(data.get('boundingRectangle', {})),
-            document_id=data.get('documentId', ''),
+            document_id=(data.get('document') or {}).get('documentId') or data.get('documentId', ''),
             functions=list(data.get('functions') or []),
             electrical_type=data.get('electricalType'),
             description=data.get('description'),
@@ -407,21 +414,21 @@ class Component:
         Returns:
             A populated `Component` instance with nested `Part` objects.
         """
-        parts = [Part.from_dict(p) for p in data.get('parts', [])]
-        tag_types = list(data.get('tagTypes') or [])
+        parts = [Part.from_dict(p) for p in (data.get('parts') or [])]
+        variant = data.get('variant') or data
 
         return Component(
             design_component_id=data.get('designComponentId', ''),
-            physical_designator=data.get('physicalDesignator', ''),
-            logical_designator=data.get('logicalDesignator', ''),
+            physical_designator=data.get('physicalDesignator') or data.get('designator') or '',
+            logical_designator=data.get('logicalDesignator') or data.get('designator') or '',
             parts=parts,
-            pins=[pin for part in parts for pin in part.pins],
-            parameters=[Parameter.from_dict(p) for p in data.get('parameters', [])],
+            pins=[Pin.from_dict(pin) for pin in data['pins']] if data.get('pins') is not None else [pin for part in parts for pin in part.pins],
+            parameters=[Parameter.from_dict(p) for p in (data.get('parameters') or [])],
             bounding_rectangle=BoundingRectangle.from_dict(data.get('boundingRectangle', {})),
             location=Location.from_dict(data.get('location', {})),
-            document_id=data.get('documentId', ''),
-            variant_id=data.get('variantId'),
-            variant_name=data.get('variantName'),
+            document_id=(data.get('document') or {}).get('documentId') or data.get('documentId', ''),
+            variant_id=variant.get('variantId'),
+            variant_name=variant.get('variantName'),
             comment=data.get('comment', ''),
             description=data.get('description', ''),
             type=data.get('componentType'),
@@ -486,7 +493,7 @@ class NetItem:
             port_name=data.get('portName', ''),
             bounding_rectangle=BoundingRectangle.from_dict(data.get('boundingRectangle', {})),
             location=Location.from_dict(data.get('location', {})),
-            document_id=data.get('documentId', ''),
+            document_id=(data.get('document') or {}).get('documentId') or data.get('documentId', ''),
             variant_id=data.get('variantId'),
             variant_name=data.get('variantName')
         )
@@ -526,7 +533,7 @@ class Line:
             unique_id=data.get('uniqueId', ''),
             bounding_rectangle=BoundingRectangle.from_dict(data.get('boundingRectangle', {})),
             location=Location.from_dict(data.get('location', {})),
-            document_id=data.get('documentId', '')
+            document_id=(data.get('document') or {}).get('documentId') or data.get('documentId', '')
         )
 
 
@@ -707,7 +714,7 @@ class Configuration:
             A populated `Configuration` instance.
         """
         return Configuration(
-            custom_checks=[CustomCheck.from_dict(c) for c in data.get('customChecks', [])]
+            custom_checks=[CustomCheck.from_dict(c) for c in data.get('customChecks') or []]
         )
 
 
@@ -741,45 +748,55 @@ class ProjectData:
         Returns:
             A fully populated `ProjectData` instance.
         """
+        model = data.get('schematicModel', data) or {}
         project_data = ProjectData(
-            components=[Component.from_dict(c) for c in data.get('components', [])],
-            nets=[Net.from_dict(n) for n in data.get('nets', [])],
-            variants=[Variant.from_dict(v) for v in data.get('variants', [])],
-            configuration=Configuration.from_dict(data.get('configuration', {}))
+            components=[Component.from_dict(c) for c in model.get('components') or []],
+            nets=[Net.from_dict(n) for n in model.get('nets') or []],
+            variants=[Variant.from_dict(v) for v in data.get('variants') or []],
+            configuration=Configuration.from_dict(data.get('configuration') or {})
         )
 
         
         # Link each component pin to its owner and net based on pin design_pin_id.
-        pin_to_component: Dict[str, Component] = {}
-        for component in project_data.components:
-            component.pins = [pin for part in component.parts for pin in part.pins]
-            for part in component.parts:
-                for pin in part.pins:
-                    pin.component = component
-                    pin_to_component[pin.design_pin_id] = component
+        def add_unique(index, key, value):
+            if key and index.get(key, value) is not value:
+                index[key] = None
+            elif key:
+                index[key] = value
 
-        pin_to_net: Dict[str, Net] = {}
+        pin_to_component = {}
+        for component in project_data.components:
+            for pin in component.pins:
+                pin.component = component
+                pin.variant_id = pin.variant_id or component.variant_id
+                pin.variant_name = pin.variant_name or component.variant_name
+                add_unique(pin_to_component, pin.design_pin_id, component)
+
+        pin_to_net = {}
+        nets_by_id = {}
         for net in project_data.nets:
+            add_unique(nets_by_id, net.design_net_id, net)
             for pin in net.pins:
                 pin.component = pin_to_component.get(pin.design_pin_id)
                 pin.net = net
-                pin_to_net[pin.design_pin_id] = net
+                add_unique(pin_to_net, pin.design_pin_id, net)
 
         for component in project_data.components:
-            for part in component.parts:
-                for pin in part.pins:
+            for pin in component.pins:
+                if isinstance(pin.net, dict):
+                    pin.net = nets_by_id.get(pin.net.get('uniqueId'))
+                else:
                     pin.net = pin_to_net.get(pin.design_pin_id)
 
         # Derive connected nets per component from linked part pins.
         for component in project_data.components:
             component_nets: List[Net] = []
-            seen_net_ids: set[str] = set()
-            for part in component.parts:
-                for pin in part.pins:
-                    if pin.net is None or pin.net.design_net_id in seen_net_ids:
-                        continue
-                    seen_net_ids.add(pin.net.design_net_id)
-                    component_nets.append(pin.net)
+            seen_nets: set[int] = set()
+            for pin in component.pins:
+                if pin.net is None or id(pin.net) in seen_nets:
+                    continue
+                seen_nets.add(id(pin.net))
+                component_nets.append(pin.net)
             component.nets = component_nets
 
         return project_data
@@ -846,7 +863,7 @@ class RelatedObject:
             designator = obj.unique_id
         elif isinstance(obj, Pin):
             name = obj.name
-            designator = obj.number
+            designator = obj.full_name
         elif isinstance(obj, NetItem):
             name = obj.port_name
             designator = obj.port_name

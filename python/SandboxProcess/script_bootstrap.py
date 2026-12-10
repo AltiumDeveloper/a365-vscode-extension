@@ -3,7 +3,7 @@ import os
 import json
 from gql import gql, Client
 from gql.transport.aiohttp import AIOHTTPTransport
-from altium import ExecutionContext
+from altium import ExecutionContext, read_auth_token
 # user's script that will be downloaded in runtime
 import script as untrusted_script
 
@@ -54,7 +54,7 @@ if __name__ == "__main__":
 
   workspace_url = os.getenv('WORKSPACE_URL', '')
   platform_api_url = os.getenv('PLATFORM_API_URL', '')
-  auth_token = os.getenv('AUTH_TOKEN', '')
+  auth_token = read_auth_token()
   tenant_id = os.getenv('TENANT_ID', '')
   input_data = os.getenv('SCRIPT_PARAMS', '')
 
