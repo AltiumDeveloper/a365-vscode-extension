@@ -3,10 +3,9 @@
 All notable changes to the Altium Developer extension are documented here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-Versioning works as described in [CONTRIBUTING.md](CONTRIBUTING.md): `package.json`
-carries the base `major.minor.0`, every push to `main` publishes a pre-release
-`major.minor.<build>`, and a minor or major bump publishes a stable release. Entries
-here are grouped by the base version, not by individual pre-release build.
+Versioning works as described in [CONTRIBUTING.md](CONTRIBUTING.md): releases are
+published from version tags, odd minor versions as pre-releases and even minor versions
+as stable. Entries here are grouped by stable version, not by individual pre-release.
 
 Entries cover what the extension does and the documentation shipped with it.
 Repository, CI and test-suite changes are not listed; see the git history for those.
@@ -15,6 +14,25 @@ This changelog starts at 0.4. Earlier versions were published without one; see t
 git history for what changed in them.
 
 ## Unreleased
+
+### Changed
+
+- The extension now works in Restricted Mode. Until you trust the workspace, local run,
+  debug and **Install Script Dependencies** stay disabled and the workspace's
+  `altium365.pythonPath` and `altium365.extraEnv` are ignored. Previously the extension
+  was disabled entirely until you trusted the workspace.
+
+### Security
+
+- The endpoint, client and environment settings (`graphqlEndpoint`, `clientId`,
+  `authEndpoint`, `tokenEndpoint`, `actionWaitEndpoint`, `redirectUri`, `scopes`,
+  `environments` and `activeEnvironment`) are now read from user settings only.
+  Previously a repository's `.vscode/settings.json` could set them, so a repository you
+  trusted could have your stored access token sent to a host of its choosing the next
+  time the side panel loaded, without asking you to sign in. If you set any of these in
+  workspace settings, move them to your user settings.
+- The `altium365.environments` default now contains only `Prod`. Other environments
+  are no longer shipped in the extension; add any you need in your user settings.
 
 ## 0.5
 
