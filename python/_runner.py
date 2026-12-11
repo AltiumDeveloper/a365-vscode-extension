@@ -40,8 +40,7 @@ class Context:
         """Return a secret the way the A365 ScriptingService runtime does.
 
         Secrets are read from the JSON name-to-value file named by the
-        ``SECRETS_FILE_PATH`` environment variable (set it locally through the
-        ``altium365.extraEnv`` setting).
+        ``SECRETS_FILE_PATH`` environment variable.
         """
         if self._execution_context is None:
             from altium import ExecutionContext

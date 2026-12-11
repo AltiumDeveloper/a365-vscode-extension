@@ -21,9 +21,6 @@ git history for what changed in them.
 - `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and pull request templates, and this
   changelog.
 - Contributor documentation covering build, run, test and pull request expectations.
-- `context.get_secret(name)` in locally run scripts, matching the Altium 365 runtime.
-  Locally, secrets are read from a JSON file mapping secret names to values; set the
-  `SECRETS_FILE_PATH` environment variable to its path through `altium365.extraEnv`.
 
 ### Changed
 

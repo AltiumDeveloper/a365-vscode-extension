@@ -30,7 +30,6 @@ Scripts must define a top-level `onExecute(context, input_parameters)` function.
 
 - `context.auth_token` — the current Altium 365 access token (workspace-scoped when a workspace is selected)
 - `context.graphql_url` — the active GraphQL endpoint
-- `context.get_secret(name)` — returns a workspace secret, like in Altium 365. Locally, secrets come from a JSON file mapping secret names to values; point the `SECRETS_FILE_PATH` environment variable at it through `altium365.extraEnv`
 - `input_parameters` — a dict supplied by the active **test event** for this script (see [Test Events](#test-events) below). For local `.py` files that have never been parameterized, the extension offers a one-time import of a sibling `<script>.params.json` file if present.
 
 A bundled `a365` helper module is auto-injected onto `PYTHONPATH`, so scripts can call the Altium 365 GraphQL API directly:
