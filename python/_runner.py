@@ -34,13 +34,21 @@ class Context:
         self.workspace_auth_id = workspace_auth_id
         self.workspace_name = workspace_name
         self._gql_client = None
-        self._secrets = None
+        self._execution_context = None
 
     def get_secret(self, name: str) -> str:
-        """Return the local value of a secret, exactly as ``altium.ExecutionContext.get_secret`` does."""
-        from altium import ExecutionContext
+        """Return a secret the way the A365 ScriptingService runtime does.
 
-        return ExecutionContext.get_secret(self, name)
+        Secrets are read from the JSON name-to-value file named by the
+        ``SECRETS_FILE_PATH`` environment variable.
+        """
+        if self._execution_context is None:
+            from altium import ExecutionContext
+
+            self._execution_context = ExecutionContext(
+                self.auth_token, self.workspace_id or "", "", None
+            )
+        return self._execution_context.get_secret(name)
 
     @property
     def gql_client(self):

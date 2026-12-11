@@ -4,6 +4,8 @@ import os
 from gql import Client
 
 SECRETS_FILE_PATH_ENV_VAR = 'SECRETS_FILE_PATH'
+AUTH_TOKEN_ENV_VAR = 'AUTH_TOKEN'
+AUTH_TOKEN_SECRET_KEY = '$auth_token'
 
 
 class SecretsUnavailableError(RuntimeError):
@@ -37,6 +39,14 @@ def _read_secrets_file() -> dict:
     raise SecretsUnavailableError('The secrets file for this run is not a name-to-value map.')
 
   return secrets
+
+
+def read_auth_token() -> str:
+  token = _read_secrets_file().get(AUTH_TOKEN_SECRET_KEY)
+  if isinstance(token, str) and token:
+    return token
+
+  return os.getenv(AUTH_TOKEN_ENV_VAR, '')
 
 
 class ExecutionContext:
