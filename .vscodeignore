@@ -14,3 +14,6 @@
 !python/SandboxProcess/requirements.txt
 !python/SandboxProcess/altium_api/*.py
 !python/SandboxProcess/altium_api/internal/*.py
+!python/SandboxProcess/altium_api/_common/*.py
+!python/SandboxProcess/altium_api/v1/*.py
+!python/SandboxProcess/altium_api/v1/_generated/*.py

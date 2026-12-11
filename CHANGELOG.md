@@ -15,18 +15,6 @@ git history for what changed in them.
 
 ## Unreleased
 
-### Added
-
-- `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and pull request templates, and this
-  changelog.
-- Contributor documentation covering build, run, test and pull request expectations.
-
-### Changed
-
-- `README.md` now points at the VS Code Marketplace for installation, documents the
-  `clientId` and `activeEnvironment` settings, and lists the correct per-environment
-  override keys and the side-panel-only commands.
-
 ### Security
 
 - The endpoint, client and environment settings (`graphqlEndpoint`, `clientId`,
@@ -43,6 +31,47 @@ git history for what changed in them.
   access token in `ALTIUM365_TOKEN`.
 - The `altium365.environments` default now contains only `Prod`. Other environments
   are no longer shipped in the extension; add any you need in your user settings.
+
+## 0.5
+
+### Added
+
+- `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and pull request templates, and this
+  changelog.
+- Contributor documentation covering build, run, test and pull request expectations.
+
+### Changed
+
+- `README.md` now points at the VS Code Marketplace for installation, documents the
+  `clientId` and `activeEnvironment` settings, and lists the correct per-environment
+  override keys and the side-panel-only commands.
+- The extension now requires VS Code 1.101 or later, up from 1.85. 1.101 is the first
+  release whose extension host runs Node.js 22, which the sign-in library already
+  requires.
+- Local script run and debug now require Python 3.10 or later, up from 3.8.1. Python
+  3.8 and 3.9 are past end of life. Running, debugging or installing the script
+  dependencies with an older interpreter stops with a message naming the interpreter and
+  its version, instead of failing inside pip or at import time.
+- The script dependencies are reinstalled when the configured interpreter's Python
+  version differs from the one that installed them.
+- Updated the bundled `altium_api` Python package to the version the Altium 365 sandbox
+  runs. It adds the `altium_api.v1` API, which returns design data as typed pydantic
+  models; `variant_name` and `variant_id` arguments to `load_project_data`, which load a
+  single schematic variant; and `Pin.full_name`. Design data is now loaded through the
+  current GraphQL API, and parameters without a name or value no longer raise an error.
+- The script dependencies now use the same `gql`, `graphql-core` and `pydantic`
+  versions as the Altium 365 sandbox, so a script behaves the same locally as it does in
+  Altium 365. The dependencies are reinstalled on the first run after the update.
+
+### Fixed
+
+- Sign-in now fails straight away on a TLS certificate error, a DNS failure or an
+  unreachable host, instead of retrying until it times out. An OAuth error returned to
+  the sign-in callback, such as `access_denied`, is reported as that error instead of a
+  generic missing-code message.
+
+### Security
+
 - Running a Python script locally now shows a cancellable progress notification, and
   cancelling it stops the script and its subprocesses. Previously a script that hung or
   looped had no stop control at all and kept running until VS Code exited.
@@ -55,7 +84,7 @@ git history for what changed in them.
 - The Python sandbox dependencies are pinned to tested ranges, so a local script run no
   longer resolves whatever `gql` and `requests` happen to be current. `gql` is held to
   the 4.x line, whose aiohttp transport verifies TLS certificates by default, and
-  `requests` to 2.32.4 or later.
+  `requests` to 2.33.0 or later, which fixes GHSA-gc5v-m9x4-r6x2.
 - Installing the Python sandbox dependencies now replaces `python/SandboxProcess/.deps/`
   instead of unpacking over it. `pip install --target` leaves an already-present package
   untouched, so every change to `requirements.txt` since the directory was introduced has

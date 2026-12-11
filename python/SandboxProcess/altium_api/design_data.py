@@ -129,6 +129,15 @@ class Pin:
         return self._internal_pin.name
 
     @property
+    def full_name(self) -> str:
+        """Get the full name of the pin.
+
+        Returns:
+            Full pin name string, or an empty string if not provided.
+        """
+        return self._internal_pin.full_name
+
+    @property
     def net(self) -> Optional[Net]:
         """Get the net this pin is connected to.
 
@@ -340,7 +349,7 @@ class Component:
         """
         if self._internal_component.parts:
             return self._internal_component.parts[0].variant_name
-        return None
+        return self._internal_component.variant_name
 
 
 
@@ -584,17 +593,21 @@ from altium import ExecutionContext
 from .internal import data_client as client
 
 
-def load_project_data(context: ExecutionContext, input_parameters: dict) -> ProjectData:
+def load_project_data(
+    context: ExecutionContext, input_parameters: dict, *, variant_name: Optional[str] = None, variant_id: Optional[str] = None
+) -> ProjectData:
     """Load project design data for the current execution.
 
     Args:
         context: Execution context for the current run.
         input_parameters: Input parameters provided for the run.
+        variant_name: Schematic variant name; use an empty string for the base design.
+        variant_id: Schematic variant ID.
 
     Returns:
         Project data with components, nets, and variants.
     """
-    internal_data = client.get_design_data(context, input_parameters)
+    internal_data = client.get_design_data(context, input_parameters, variant_name=variant_name, variant_id=variant_id)
     return ProjectData(internal_data)
 
 
