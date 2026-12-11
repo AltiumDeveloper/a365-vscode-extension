@@ -16,6 +16,8 @@ git history for what changed in them.
 
 ## Unreleased
 
+## 0.5
+
 ### Added
 
 - `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and pull request templates, and this
