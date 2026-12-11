@@ -36,6 +36,14 @@ git history for what changed in them.
   its version, instead of failing inside pip or at import time.
 - The script dependencies are reinstalled when the configured interpreter's Python
   version differs from the one that installed them.
+- Updated the bundled `altium_api` Python package to the version the Altium 365 sandbox
+  runs. It adds the `altium_api.v1` API, which returns design data as typed pydantic
+  models; `variant_name` and `variant_id` arguments to `load_project_data`, which load a
+  single schematic variant; and `Pin.full_name`. Design data is now loaded through the
+  current GraphQL API, and parameters without a name or value no longer raise an error.
+- The script dependencies now use the same `gql`, `graphql-core` and `pydantic`
+  versions as the Altium 365 sandbox, so a script behaves the same locally as it does in
+  Altium 365. The dependencies are reinstalled on the first run after the update.
 
 ### Fixed
 
