@@ -15,20 +15,22 @@ git history for what changed in them.
 
 ## Unreleased
 
+### Changed
+
+- The extension now works in Restricted Mode. Until you trust the workspace, local run,
+  debug and **Install Script Dependencies** stay disabled and the workspace's
+  `altium365.pythonPath` and `altium365.extraEnv` are ignored. Previously the extension
+  was disabled entirely until you trusted the workspace.
+
 ### Security
 
 - The endpoint, client and environment settings (`graphqlEndpoint`, `clientId`,
   `authEndpoint`, `tokenEndpoint`, `actionWaitEndpoint`, `redirectUri`, `scopes`,
   `environments` and `activeEnvironment`) are now read from user settings only.
-  Previously a repository's `.vscode/settings.json` could set them, and opening it sent
-  your stored access token to a host of its choosing the next time the side panel
-  loaded, without asking you to sign in. If you set any of these in workspace settings,
-  move them to your user settings.
-- Local run, debug and **Install Script Dependencies** are disabled in an untrusted
-  workspace, and the workspace's `altium365.pythonPath` and `altium365.extraEnv` are
-  ignored until you trust it. Previously opening a repository could choose the
-  interpreter and environment variables for your next local run, which receives your
-  access token in `ALTIUM365_TOKEN`.
+  Previously a repository's `.vscode/settings.json` could set them, so a repository you
+  trusted could have your stored access token sent to a host of its choosing the next
+  time the side panel loaded, without asking you to sign in. If you set any of these in
+  workspace settings, move them to your user settings.
 - The `altium365.environments` default now contains only `Prod`. Other environments
   are no longer shipped in the extension; add any you need in your user settings.
 
